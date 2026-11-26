@@ -398,7 +398,9 @@ class StockInvoiceOnshipping(models.TransientModel):
         :return: list of stock.move recordset
         """
         grouped_moves = {}
-        moves = moves.filtered(lambda m: m.invoice_state == "2binvoiced")
+        moves = moves.filtered(
+            lambda m: m.invoice_state == "2binvoiced" and m.state != "cancel"
+        )
         for move in moves:
             key = self._get_move_key(move)
             move_grouped = grouped_moves.get(key, self.env["stock.move"].browse())
@@ -512,14 +514,13 @@ class StockInvoiceOnshipping(models.TransientModel):
                     pickings
                 )
                 lines = [(5, 0, {})]
-                line_values = False
                 for moves in moves_list:
                     line_values = self._get_invoice_line_values(
                         moves, invoice_values, invoice
                     )
                     if line_values:
                         lines.append((0, 0, line_values))
-                if line_values:  # Only create the invoice if it has lines
+                if len(lines) > 1:  # Only create the invoice if it has lines
                     invoice_values["invoice_line_ids"] = lines
                     # Necessary inform line_ids with empty list to avoid error
                     # addons/account/models/account_move.py", line 2251,

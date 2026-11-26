@@ -422,3 +422,15 @@ class TestStockPickingInvoicing(TestStockPickingInvoicingCommon):
         self.assertNotEqual(picking.state, "done")
         picking.with_user(self.env.user).action_cancel()
         self.assertEqual(picking.state, "cancel")
+
+    def test_18_cancelled_move_is_not_invoiced(self):
+        """A cancelled move of an open picking does not generate an invoice line."""
+        picking = self.picking_out_2
+        picking.set_to_be_invoiced()
+        self.picking_move_state(picking, "confirmed")
+        cancelled_move = picking.move_ids[-1]
+        cancelled_move._action_cancel()
+        self.assertEqual(cancelled_move.state, "cancel")
+        invoice = create_with_form_inv_onshipping(self.env, picking)
+        self.assertEqual(len(invoice.invoice_line_ids), len(picking.move_ids) - 1)
+        self.assertNotIn(cancelled_move, invoice.invoice_line_ids.move_line_ids)
