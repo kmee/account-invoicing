@@ -66,6 +66,14 @@ class StockInvoiceOnshipping(models.TransientModel):
         invoice, values = super()._build_invoice_values_from_pickings(pickings)
 
         sale_pickings = pickings.filtered(lambda pk: pk.sale_id)
+        if sale_pickings:
+            # The unit prices come from the Sale Lines, so invoices and refunds
+            # are in the Order currency
+            currency = fields.first(sale_pickings).sale_id.currency_id
+            if values.get("currency_id") != currency.id:
+                values["currency_id"] = currency.id
+                # Computed for the previous currency
+                values.pop("invoice_currency_rate", None)
         # Refund case don't get values from Sale Dict
         # TODO: Should get any value?
         if sale_pickings and self._get_invoice_type() != "out_refund":
@@ -121,6 +129,14 @@ class StockInvoiceOnshipping(models.TransientModel):
                 )
 
         return invoice, values
+
+    def _get_picking_key(self, picking):
+        key = super()._get_picking_key(picking)
+        currency = picking.sale_id.currency_id
+        if currency and currency != picking.company_id.currency_id:
+            # Orders in different currencies can not share an Invoice
+            key += (currency,)
+        return key
 
     # Check the comment below
     # def _get_picking_key(self, picking):
