@@ -655,3 +655,51 @@ class TestSaleStockPickingInvoicing(TestSaleStockPickingInvoicingCommon):
         self.assertEqual(picking.invoice_state, "invoiced")
         for move in picking.move_ids:
             self.assertEqual(move.invoice_state, "invoiced")
+
+    def test_21_invoice_and_refund_in_the_sale_order_currency(self):
+        """The prices of the Invoice and of the refund of the return come from
+        the Sale Order Lines, so both are in the Order currency."""
+        company_currency = self.company.currency_id
+        currency = self.env.ref("base.EUR")
+        if currency == company_currency:
+            currency = self.env.ref("base.USD")
+        currency.active = True
+        currency.rate_ids.unlink()
+        self.env["res.currency.rate"].create(
+            {
+                "name": "2000-01-01",
+                "rate": 2.0,
+                "currency_id": currency.id,
+                "company_id": self.company.id,
+            }
+        )
+        pricelist = self.env["product.pricelist"].create(
+            {
+                "name": "Foreign Currency",
+                "currency_id": currency.id,
+                "company_id": self.company.id,
+            }
+        )
+        sale_order = create_with_form_sale_order(
+            self.env, self.so_vals, self.so_line_product_1
+        )
+        sale_order.pricelist_id = pricelist
+        sale_order.action_update_prices()
+        self.assertEqual(sale_order.currency_id, currency)
+        picking = self.run_sale_picking_process(sale_order)
+
+        for move_type in ("out_invoice", "out_refund"):
+            with self.subTest(move_type=move_type):
+                if move_type == "out_refund":
+                    picking = create_with_form_return_picking(self.env, picking)
+                    self.picking_move_state(picking)
+                invoice = create_with_form_inv_onshipping(self.env, picking)
+                self.assertEqual(invoice.move_type, move_type)
+                self.assertEqual(invoice.currency_id, currency)
+                line = invoice.invoice_line_ids.filtered("sale_line_ids")[0]
+                self.assertEqual(line.price_unit, line.sale_line_ids.price_unit)
+                # Amounts converted to the company currency by the rate
+                self.assertAlmostEqual(
+                    abs(invoice.amount_total_signed), invoice.amount_total / 2.0, 2
+                )
+                invoice.action_post()
